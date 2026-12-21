@@ -26,7 +26,9 @@ aur-manager scan <path>
 ```
 
 `<path>` is either a `PKGBUILD` file or a directory containing one (an AUR git
-checkout, typically) — any `*.install` scripts next to it are scanned too.
+checkout, typically) — any `*.install` scripts next to it are scanned too, as
+is whatever file the PKGBUILD's `install=` names (makepkg accepts any filename
+there, not just `*.install`).
 `*.patch`/`*.diff` files are scanned as well, but only partially: only the
 lines they *add* are checked (see "How detection works" below for why).
 
