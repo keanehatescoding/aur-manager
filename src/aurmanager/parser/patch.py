@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from ..model import RuleContext
+
+# `@@ -old_start[,old_count] +new_start[,new_count] @@` -- a count omitted
+# from the header means 1 (the unified diff format's own convention).
+_HUNK_HEADER_RE = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 
 
 def extract_added_lines(source: str) -> str:
@@ -37,15 +42,50 @@ def extract_added_lines(source: str) -> str:
     what character follows. Verified empirically against that exact case,
     plus multi-file patches (each file's own `--- `/`+++ ` pair must reset
     hunk state for the next file's hunk to be tracked correctly).
+
+    The same ambiguity exists for `---`: a *removed* line whose content
+    starts with `-- ` (a Lua/SQL/Haskell comment, a `--flag` line in a
+    config file...) is the raw diff line `--- ...`, which looks exactly like
+    a file header. Treating it as one ends the hunk early and silently drops
+    every added line after it in that hunk -- an attacker could hide a
+    payload in a patch just by removing a `-- comment` line right before it.
+    So each hunk's body is consumed using the line counts from its `@@`
+    header (exactly how patch(1)/git apply consume it): while the hunk still
+    has old/new lines left, every line is body content classified purely by
+    its first character, and only once both counts are exhausted can a
+    `--- ` line be a file header. A header whose counts can't be parsed falls
+    back to the uncounted behavior (in the hunk until the next `--- `).
     """
     out_lines: list[str] = []
     in_hunk = False
+    old_left = new_left = 0
     for line in source.splitlines():
+        if in_hunk and (old_left > 0 or new_left > 0):
+            if line.startswith("+"):
+                new_left -= 1
+                out_lines.append(line[1:])
+                continue
+            if line.startswith("-"):
+                old_left -= 1
+            elif not line.startswith("\\"):
+                # Context line (' ' prefix, or an empty line from a tool or
+                # editor that stripped the trailing space of a blank context
+                # line). `\ No newline at end of file` counts toward neither.
+                old_left -= 1
+                new_left -= 1
+            out_lines.append("")
+            continue
         if line.startswith("--- ") or line == "---":
             in_hunk = False
             out_lines.append("")
         elif line.startswith("@@"):
             in_hunk = True
+            header = _HUNK_HEADER_RE.match(line)
+            if header:
+                old_left = int(header.group(1) or 1)
+                new_left = int(header.group(2) or 1)
+            else:
+                old_left = new_left = 0
             out_lines.append("")
         elif in_hunk and line.startswith("+"):
             out_lines.append(line[1:])

