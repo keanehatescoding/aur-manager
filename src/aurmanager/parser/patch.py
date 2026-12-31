@@ -14,8 +14,11 @@ def _parse_hunk_counts(line: str) -> tuple[int, int] | None:
     m = _HUNK_HEADER_RE.match(line)
     if not m:
         return None
-    old_count = int(m.group(1)) if m.group(1) is not None else 1
-    new_count = int(m.group(2)) if m.group(2) is not None else 1
+    try:
+        old_count = int(m.group(1)) if m.group(1) is not None else 1
+        new_count = int(m.group(2)) if m.group(2) is not None else 1
+    except ValueError:
+        return None
     return old_count, new_count
 
 
@@ -42,11 +45,22 @@ def _step_counted_hunk(line: str, old_rem: int, new_rem: int) -> tuple[str | Non
         return line[1:], old_rem, new_rem - 1
     if line.startswith("-"):
         return "", old_rem - 1, new_rem
-    if line.startswith(" ") or (line == "" and old_rem > 0 and new_rem > 0):
+    if line.startswith((" ", "\t")) or (line == "" and old_rem > 0 and new_rem > 0):
         return "", old_rem - 1, new_rem - 1
     if line.startswith("\\"):
         return "", old_rem, new_rem
     return None, old_rem, new_rem
+
+
+def _split_patch_lines(source: str) -> list[str]:
+    """Split a patch into physical lines.
+
+    Uses LF only so Unicode line separators inside patch content (for example
+    form feed or U+2028) do not create phantom lines that break hunk tracking.
+    """
+    if not source:
+        return []
+    return [line.removesuffix("\r") for line in source.removesuffix("\n").split("\n")]
 
 
 def extract_added_lines(source: str) -> str:
@@ -79,13 +93,16 @@ def extract_added_lines(source: str) -> str:
     rest of that hunk. Inside a hunk, a leading `+` always means "added line",
     regardless of what character follows (e.g. `++counter;` -> `+++counter;`).
     """
-    lines = source.splitlines()
+    lines = _split_patch_lines(source)
     out_lines: list[str] = []
     in_hunk = False
     counts: tuple[int, int] | None = None
 
     for i, line in enumerate(lines):
-        if in_hunk and not _is_next_file_header(lines, i) and not line.startswith("@@"):
+        is_file_header = _is_next_file_header(lines, i)
+        if counts is not None and (counts[0] > 0 or counts[1] > 0):
+            is_file_header = False
+        if in_hunk and not is_file_header and not line.startswith("@@"):
             if counts is None:
                 out_lines.append(line[1:] if line.startswith("+") else "")
                 continue
@@ -104,11 +121,13 @@ def extract_added_lines(source: str) -> str:
             counts = None
         out_lines.append("")
 
-    return "\n".join(out_lines)
+    # Keep one output line per patch line for consumers that call splitlines().
+    return "\n".join(" ".join(line.splitlines()) for line in out_lines)
 
 
 def parse_patch(path: Path) -> RuleContext:
-    source = path.read_text(errors="replace")
+    with path.open(errors="replace", newline="") as patch_file:
+        source = patch_file.read()
     added = extract_added_lines(source)
     return RuleContext(
         file=path,
