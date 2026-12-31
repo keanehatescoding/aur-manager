@@ -81,11 +81,12 @@ def extract_added_lines(source: str) -> str:
         elif line.startswith("@@"):
             in_hunk = True
             header = _HUNK_HEADER_RE.match(line)
+            old_left = new_left = 0
             if header:
-                old_left = int(header.group(1) or 1)
-                new_left = int(header.group(2) or 1)
-            else:
-                old_left = new_left = 0
+                try:
+                    old_left, new_left = int(header.group(1) or 1), int(header.group(2) or 1)
+                except ValueError:  # exceeds Python's int-conversion digit limit
+                    pass
             out_lines.append("")
         elif in_hunk and line.startswith("+"):
             out_lines.append(line[1:])

@@ -144,3 +144,8 @@ def test_extract_added_lines_hunk_counts_with_implicit_one_and_no_newline_marker
     result = extract_added_lines(diff)
     added = [line for line in result.split("\n") if line]
     assert added == ["new", "second"]
+
+
+def test_extract_added_lines_oversized_hunk_count_does_not_crash():
+    diff = "@@ -1,%s +1 @@\n+x\n" % ("1" * 5000)
+    assert "x" in extract_added_lines(diff).split("\n")

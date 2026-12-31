@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from aurmanager.engine import scan
 from aurmanager.loader import resolve
 
@@ -68,3 +70,31 @@ def test_resolve_ignores_missing_unresolvable_or_outside_install_values(tmp_path
         {"commented.sh": _MALICIOUS_HOOK},
     )
     assert files.install_scripts == []
+
+
+@pytest.mark.parametrize(
+    "pkgbuild, expected",
+    [
+        ("pkgname=a\npackage_a() { install=hooks; }\n", ["hooks"]),
+        ("install=hooks#v1\n", ["hooks#v1"]),
+        ('pkgname=a\ninstall="${pkgname}".hook\n', ["a.hook"]),
+        ("pkgname=a\ninstall='$pkgname.hook'\n", ["$pkgname.hook"]),
+        (
+            "pkgname=(a b)\npackage_a() {\n _h=one\n install=$_h\n}\n"
+            "package_b() {\n _h=two\n install=$_h\n}\n",
+            ["one", "two"],
+        ),
+        ('pkgbase=z\npkgname=("$pkgbase")\ninstall=$pkgname.hook\n', ["z.hook"]),
+        ("pkgname=a # install=hooks\n", []),
+    ],
+)
+def test_resolve_install_value_shell_syntax(tmp_path, pkgbuild, expected):
+    names = ["hooks", "hooks#v1", "a.hook", "$pkgname.hook", "one", "two", "z.hook"]
+    files = _pkg(tmp_path, pkgbuild, {name: "" for name in names})
+    assert sorted(p.name for p in files.install_scripts) == expected
+
+
+@pytest.mark.parametrize("name, declared", [("loop", "install=loop\n"), ("loop.install", "")])
+def test_resolve_ignores_symlink_loops(tmp_path, name, declared):
+    (tmp_path / name).symlink_to(name)
+    assert _pkg(tmp_path, declared, {}).install_scripts == []
