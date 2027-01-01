@@ -107,8 +107,6 @@ def extract_added_lines(source: str) -> str:
         is_file_header = _is_next_file_header(lines, i)
         if counts is not None and (counts[0] > 0 or counts[1] > 0):
             is_file_header = False
-        if in_hunk and counts is None:
-            is_file_header = False
         if in_hunk and not is_file_header and not line.startswith("@@"):
             if counts is None:
                 out_lines.append(line[1:] if line.startswith("+") else "")
