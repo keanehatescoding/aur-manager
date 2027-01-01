@@ -45,8 +45,13 @@ def _step_counted_hunk(line: str, old_rem: int, new_rem: int) -> tuple[str | Non
         return line[1:], old_rem, new_rem - 1
     if line.startswith("-"):
         return "", old_rem - 1, new_rem
-    if line.startswith((" ", "\t")) or (line == "" and old_rem > 0 and new_rem > 0):
+    if line.startswith((" ", "\t")):
         return "", old_rem - 1, new_rem - 1
+    if line == "":
+        # Blank line: treat as context, don't decrement below zero
+        old_dec = 1 if old_rem > 0 else 0
+        new_dec = 1 if new_rem > 0 else 0
+        return "", old_rem - old_dec, new_rem - new_dec
     if line.startswith("\\"):
         return "", old_rem, new_rem
     return None, old_rem, new_rem
@@ -101,6 +106,8 @@ def extract_added_lines(source: str) -> str:
     for i, line in enumerate(lines):
         is_file_header = _is_next_file_header(lines, i)
         if counts is not None and (counts[0] > 0 or counts[1] > 0):
+            is_file_header = False
+        if in_hunk and counts is None:
             is_file_header = False
         if in_hunk and not is_file_header and not line.startswith("@@"):
             if counts is None:
