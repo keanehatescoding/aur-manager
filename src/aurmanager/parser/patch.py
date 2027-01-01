@@ -109,13 +109,21 @@ def extract_added_lines(source: str) -> str:
             extracted, old_rem, new_rem = _step_counted_hunk(line, *counts)
             if extracted is not None:
                 out_lines.append(extracted)
-                in_hunk = old_rem > 0 or new_rem > 0
-                counts = (old_rem, new_rem) if in_hunk else None
+                if old_rem > 0 or new_rem > 0:
+                    counts = (old_rem, new_rem)
+                else:
+                    # Counts exhausted: keep scanning for surplus `+` lines until a
+                    # real boundary, so undercounted hunks cannot hide added payloads.
+                    counts = None
                 continue
 
         if line.startswith("@@"):
             counts = _parse_hunk_counts(line)
-            in_hunk = counts is None or counts != (0, 0)
+            if counts == (0, 0):
+                # Zero-count hunk: no counted body lines, but keep scanning for
+                # surplus `+` lines until a real boundary (craftable via --recount).
+                counts = None
+            in_hunk = True
         else:
             in_hunk = False
             counts = None
